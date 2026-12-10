@@ -19,14 +19,15 @@ UF = os.environ.get("UF", "MG")
 CIDADE = os.environ.get("CIDADE", "Betim")
 MAX_ITENS = int(os.environ.get("MAX_ITENS") or 1100)
 
-TIPOS = {
-    "APARTMENT": "apto",
-    "HOME": "casa",
-    "ALLOTMENT_LAND": "lote",
-    "COMMERCIAL_BUILDING": "galpao",
-    "COMMERCIAL_PROPERTY": "galpao",
-    "OFFICE": "sala",
-}
+# O robô usa nomes como APARTMENT, PENTHOUSE, HOME, CONDOMINIUM, RESIDENTIAL_ALLOTMENT_LAND,
+# SHED_DEPOSIT_WAREHOUSE, OFFICE... O tipo é reconhecido por palavra-chave, na ordem abaixo.
+TIPOS = [
+    (("ALLOTMENT", "LAND", "LOTE", "TERRENO"), "lote"),
+    (("WAREHOUSE", "SHED", "DEPOSIT", "GALPAO", "COMMERCIAL_BUILDING", "COMMERCIAL_PROPERTY", "BUSINESS"), "galpao"),
+    (("OFFICE", "STORE", "SALA", "LOJA", "CONSULTORIO", "CLINIC"), "sala"),
+    (("APARTMENT", "PENTHOUSE", "FLAT", "KITNET", "STUDIO", "LOFT", "DUPLEX", "TRIPLEX"), "apto"),
+    (("HOME", "HOUSE", "CONDOMINIUM", "VILLAGE", "SOBRADO", "CASA"), "casa"),
+]
 PORTAIS = {"ZAP": "ZAP", "VIVAREAL": "VivaReal", "VIVA_REAL": "VivaReal"}
 
 
@@ -89,17 +90,25 @@ def num(v):
         return None
 
 
+def tipo_de(v):
+    v = str(v or "").upper()
+    for chaves, tipo in TIPOS:
+        if any(c in v for c in chaves):
+            return tipo
+    return None
+
+
 def limpar(r, fin_padrao):
-    tipo = TIPOS.get(str(r.get("property_type") or "").upper())
+    tipo = tipo_de(r.get("property_type"))
     preco = num(r.get("price"))
     area = num(r.get("area_useful")) or num(r.get("area_total"))
     la, lo = num(r.get("latitude")), num(r.get("longitude"))
-    if not (tipo and preco and area and la and lo) or area < 10:
+    if not (tipo and preco and area) or area < 10:
         return None
-    if la > 0:  # coordenadas do Brasil têm latitude negativa
-        la = -la
-    if lo > 0:
-        lo = -lo
+    if la and lo:
+        la, lo = -abs(la), -abs(lo)  # Brasil: latitude e longitude negativas
+    else:
+        la = lo = None  # sem coordenada: recebe a posição média do bairro depois
     neg = str(r.get("business") or fin_padrao).upper()
     fin = "aluguel" if "RENT" in neg else "venda"
     lt = str(r.get("listing_type") or "").upper()
@@ -110,8 +119,8 @@ def limpar(r, fin_padrao):
         "k": tipo,
         "f": fin,
         "c": "novo" if ("DEVELOPMENT" in lt or "LAUNCH" in lt) else "usado",
-        "la": round(la, 5),
-        "lo": round(lo, 5),
+        "la": round(la, 5) if la else None,
+        "lo": round(lo, 5) if lo else None,
         "a": round(area),
         "q": int(num(r.get("bedrooms")) or 0),
         "p": round(preco),
@@ -125,17 +134,40 @@ def limpar(r, fin_padrao):
 def main():
     if not TOKEN:
         raise SystemExit("Falta o segredo APIFY_TOKEN no GitHub (Settings > Secrets and variables > Actions)")
-    vistos, saida = set(), []
+    vistos, saida, brutos = set(), [], []
     for fin in ("SALE", "RENTAL"):
-        for r in rodar(fin):
-            x = limpar(r, fin)
-            if not x:
-                continue
-            chave = (x["f"], x["k"], round(x["la"], 4), round(x["lo"], 4), x["a"], x["p"])
-            if chave in vistos:  # o mesmo imóvel costuma aparecer no ZAP e no VivaReal
-                continue
-            vistos.add(chave)
-            saida.append(x)
+        brutos += [(r, fin) for r in rodar(fin)]
+    ignorados = {}
+    for r, fin in brutos:
+        x = limpar(r, fin)
+        if not x:
+            t = str(r.get("property_type") or "sem tipo")
+            ignorados[t] = ignorados.get(t, 0) + 1
+            continue
+        chave = (x["f"], x["k"], x["b"], x["a"], x["p"])
+        if chave in vistos:  # o mesmo imóvel costuma aparecer no ZAP e no VivaReal
+            continue
+        vistos.add(chave)
+        saida.append(x)
+    # Anúncios sem coordenada: posição média dos anúncios do mesmo bairro (marcados como aproximados)
+    soma = {}
+    for x in saida:
+        if x["la"] and x["b"]:
+            s = soma.setdefault(x["b"], [0.0, 0.0, 0])
+            s[0] += x["la"]; s[1] += x["lo"]; s[2] += 1
+    sem_local = 0
+    for x in saida:
+        if not x["la"]:
+            s = soma.get(x["b"])
+            if s:
+                x["la"], x["lo"], x["ap"] = round(s[0] / s[2], 5), round(s[1] / s[2], 5), 1
+            else:
+                sem_local += 1
+    saida = [x for x in saida if x["la"]]
+    print(f"Recebidos {len(brutos)}, aproveitados {len(saida)}, "
+          f"com local aproximado {sum(1 for x in saida if x.get('ap'))}, sem local {sem_local}", flush=True)
+    if ignorados:
+        print("Ignorados por tipo ou dados faltando:", ignorados, flush=True)
     if not saida:
         raise SystemExit("Nenhum anúncio válido; o arquivo anterior foi mantido")
     doc = {
