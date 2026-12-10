@@ -1,0 +1,38 @@
+# Atualiza os anúncios reais do app no dia 1º de cada mês, às 6h (Brasília).
+# Cabe no plano gratuito do Apify (US$ 5/mês): ~US$ 4,60 por atualização com 1.100 + 1.100 anúncios.
+# Também pode ser rodado na mão: aba Actions > Atualizar anúncios > Run workflow.
+name: Atualizar anúncios
+
+on:
+  schedule:
+    - cron: "17 9 1 * *"
+  workflow_dispatch:
+    inputs:
+      max_itens:
+        description: "Máximo de anúncios por finalidade (venda e aluguel)"
+        default: "1100"
+
+permissions:
+  contents: write
+
+jobs:
+  atualizar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Buscar anúncios no Apify
+        env:
+          APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
+          MAX_ITENS: ${{ github.event.inputs.max_itens }}
+        run: python atualizar_anuncios.py
+      - name: Salvar no repositório
+        run: |
+          git config user.name "atualizador-anuncios"
+          git config user.email "actions@users.noreply.github.com"
+          git add anuncios.json
+          git diff --cached --quiet || git commit -m "Anúncios atualizados $(date +%d/%m/%Y)"
+          git push
