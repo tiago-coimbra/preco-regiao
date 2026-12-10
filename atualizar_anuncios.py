@@ -1,7 +1,8 @@
 """Busca anúncios reais de ZAP Imóveis e VivaReal (via Apify) e grava anuncios.json para o app.
 
 Roda no GitHub Actions. Precisa do segredo APIFY_TOKEN.
-Variáveis opcionais: UF (padrão MG), CIDADE (padrão Betim), MAX_ITENS ("1100" ou "venda,aluguel", ex.: "0,400").
+Variáveis opcionais: UF (padrão MG), CIDADE (padrão Betim), MAX_ITENS ("1000" ou "venda,aluguel", ex.: "0,400"),
+ORCAMENTO_USD (padrão 4.50: nunca passa do crédito gratuito do Apify).
 Só guarda o necessário para o preço: nome e telefone de quem anunciou são descartados (LGPD).
 """
 import json
@@ -18,8 +19,22 @@ TOKEN = os.environ.get("APIFY_TOKEN", "").strip()
 UF = os.environ.get("UF", "MG")
 CIDADE = os.environ.get("CIDADE", "Betim")
 # MAX_ITENS: "1100" = 1100 de venda e 1100 de aluguel; "0,400" = só aluguel (venda mantém o arquivo anterior)
-_mx = [p.strip() for p in str(os.environ.get("MAX_ITENS") or "1100").split(",")]
+_mx = [p.strip() for p in str(os.environ.get("MAX_ITENS") or "1000").split(",")]
 MAX = {"SALE": int(_mx[0] or 0), "RENTAL": int((_mx[1] if len(_mx) > 1 else _mx[0]) or 0)}
+
+# Trava de orçamento: o piloto só usa o crédito gratuito do Apify (US$ 5/mês, renova todo dia 10).
+# Preço do robô: ~US$ 0,10 por execução + US$ 0,002 por anúncio. Limite com folga: US$ 4,50.
+ORCAMENTO = float(os.environ.get("ORCAMENTO_USD") or 4.50)
+CUSTO_EXEC, CUSTO_ITEM = 0.10, 0.002
+
+
+def custo(m):
+    return sum(CUSTO_EXEC + CUSTO_ITEM * n for n in m.values() if n > 0)
+
+
+while custo(MAX) > ORCAMENTO:
+    maior = max(MAX, key=MAX.get)
+    MAX[maior] -= 50
 
 # O robô usa nomes como APARTMENT, PENTHOUSE, HOME, CONDOMINIUM, RESIDENTIAL_ALLOTMENT_LAND,
 # SHED_DEPOSIT_WAREHOUSE, OFFICE... O tipo é reconhecido por palavra-chave, na ordem abaixo.
@@ -139,6 +154,8 @@ def limpar(r, fin_padrao):
 def main():
     if not TOKEN:
         raise SystemExit("Falta o segredo APIFY_TOKEN no GitHub (Settings > Secrets and variables > Actions)")
+    print(f"Limite desta rodada: venda {MAX['SALE']}, aluguel {MAX['RENTAL']} "
+          f"(custo máximo estimado US$ {custo(MAX):.2f} de US$ {ORCAMENTO:.2f})", flush=True)
     vistos, saida, brutos = set(), [], []
     for fin in ("SALE", "RENTAL"):
         brutos += [(r, fin) for r in rodar(fin)]
