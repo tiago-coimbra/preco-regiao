@@ -1,0 +1,154 @@
+"""Busca anúncios reais de ZAP Imóveis e VivaReal (via Apify) e grava anuncios.json para o app.
+
+Roda no GitHub Actions. Precisa do segredo APIFY_TOKEN.
+Variáveis opcionais: UF (padrão MG), CIDADE (padrão Betim), MAX_ITENS (padrão 1100 por finalidade).
+Só guarda o necessário para o preço: nome e telefone de quem anunciou são descartados (LGPD).
+"""
+import json
+import os
+import sys
+import time
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+
+ATOR = "jungle_synthesizer~brazil-vivareal-zap-imoveis-scraper"
+API = "https://api.apify.com/v2"
+TOKEN = os.environ.get("APIFY_TOKEN", "").strip()
+UF = os.environ.get("UF", "MG")
+CIDADE = os.environ.get("CIDADE", "Betim")
+MAX_ITENS = int(os.environ.get("MAX_ITENS") or 1100)
+
+TIPOS = {
+    "APARTMENT": "apto",
+    "HOME": "casa",
+    "ALLOTMENT_LAND": "lote",
+    "COMMERCIAL_BUILDING": "galpao",
+    "COMMERCIAL_PROPERTY": "galpao",
+    "OFFICE": "sala",
+}
+PORTAIS = {"ZAP": "ZAP", "VIVAREAL": "VivaReal", "VIVA_REAL": "VivaReal"}
+
+
+def chamar(metodo, caminho, corpo=None):
+    dados = json.dumps(corpo).encode() if corpo is not None else None
+    req = urllib.request.Request(
+        API + caminho,
+        data=dados,
+        method=metodo,
+        headers={"Authorization": "Bearer " + TOKEN, "Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(req, timeout=120) as r:
+        return json.loads(r.read().decode())
+
+
+def rodar(finalidade):
+    entrada = {
+        "portal": "BOTH",
+        "business": finalidade,
+        "propertyType": "",
+        "state": UF,
+        "city": CIDADE,
+        "maxItems": MAX_ITENS,
+    }
+    run = chamar("POST", f"/acts/{ATOR}/runs", entrada)["data"]
+    print(f"{finalidade}: execução {run['id']} iniciada", flush=True)
+    inicio = time.time()
+    while run["status"] in ("READY", "RUNNING"):
+        if time.time() - inicio > 50 * 60:
+            raise SystemExit(f"{finalidade}: passou de 50 minutos, abortando")
+        time.sleep(20)
+        run = chamar("GET", f"/actor-runs/{run['id']}")["data"]
+    if run["status"] != "SUCCEEDED":
+        raise SystemExit(f"{finalidade}: execução terminou como {run['status']}")
+    itens, offset = [], 0
+    while True:
+        q = urllib.parse.urlencode({"clean": "true", "format": "json", "offset": offset, "limit": 1000})
+        lote = chamar("GET", f"/datasets/{run['defaultDatasetId']}/items?{q}")
+        itens += lote
+        if len(lote) < 1000:
+            break
+        offset += 1000
+    print(f"{finalidade}: {len(itens)} anúncios recebidos", flush=True)
+    return itens
+
+
+def num(v):
+    if v is None or v == "":
+        return None
+    if isinstance(v, (int, float)):
+        return float(v)
+    s = "".join(c for c in str(v) if c.isdigit() or c in ",.")
+    if not s:
+        return None
+    if "," in s:
+        s = s.replace(".", "").replace(",", ".")
+    try:
+        return float(s)
+    except ValueError:
+        return None
+
+
+def limpar(r, fin_padrao):
+    tipo = TIPOS.get(str(r.get("property_type") or "").upper())
+    preco = num(r.get("price"))
+    area = num(r.get("area_useful")) or num(r.get("area_total"))
+    la, lo = num(r.get("latitude")), num(r.get("longitude"))
+    if not (tipo and preco and area and la and lo) or area < 10:
+        return None
+    if la > 0:  # coordenadas do Brasil têm latitude negativa
+        la = -la
+    if lo > 0:
+        lo = -lo
+    neg = str(r.get("business") or fin_padrao).upper()
+    fin = "aluguel" if "RENT" in neg else "venda"
+    lt = str(r.get("listing_type") or "").upper()
+    url = str(r.get("url") or "")
+    data = str(r.get("listed_at") or "")[:10]
+    return {
+        "i": str(r.get("listing_id") or url)[-40:],
+        "k": tipo,
+        "f": fin,
+        "c": "novo" if ("DEVELOPMENT" in lt or "LAUNCH" in lt) else "usado",
+        "la": round(la, 5),
+        "lo": round(lo, 5),
+        "a": round(area),
+        "q": int(num(r.get("bedrooms")) or 0),
+        "p": round(preco),
+        "b": str(r.get("address_neighborhood") or "").strip()[:40],
+        "s": PORTAIS.get(str(r.get("portal") or "").upper().replace(" ", ""), "ZAP"),
+        "u": url if url.startswith("https://") else "",
+        "d": data,
+    }
+
+
+def main():
+    if not TOKEN:
+        raise SystemExit("Falta o segredo APIFY_TOKEN no GitHub (Settings > Secrets and variables > Actions)")
+    vistos, saida = set(), []
+    for fin in ("SALE", "RENTAL"):
+        for r in rodar(fin):
+            x = limpar(r, fin)
+            if not x:
+                continue
+            chave = (x["f"], x["k"], round(x["la"], 4), round(x["lo"], 4), x["a"], x["p"])
+            if chave in vistos:  # o mesmo imóvel costuma aparecer no ZAP e no VivaReal
+                continue
+            vistos.add(chave)
+            saida.append(x)
+    if not saida:
+        raise SystemExit("Nenhum anúncio válido; o arquivo anterior foi mantido")
+    doc = {
+        "atualizado": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+        "cidade": f"{CIDADE}/{UF}",
+        "fonte": "ZAP Imóveis e VivaReal",
+        "n": len(saida),
+        "itens": saida,
+    }
+    with open("anuncios.json", "w", encoding="utf-8") as f:
+        json.dump(doc, f, ensure_ascii=False, separators=(",", ":"))
+    print(f"anuncios.json gravado com {len(saida)} anúncios", flush=True)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
