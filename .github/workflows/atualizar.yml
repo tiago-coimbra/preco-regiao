@@ -1,16 +1,16 @@
-# Atualiza os anúncios reais do app no dia 1º de cada mês, às 6h (Brasília).
-# Cabe no plano gratuito do Apify (US$ 5/mês): ~US$ 4,60 por atualização com 1.100 + 1.100 anúncios.
+# Atualiza os anúncios reais do app todo dia 11, às 6h (Brasília), logo após o crédito
+# gratuito do Apify renovar (dia 10). O script limita o gasto a US$ 4,50 (crédito grátis: US$ 5/mês).
 # Também pode ser rodado na mão: aba Actions > Atualizar anúncios > Run workflow.
 name: Atualizar anúncios
 
 on:
   schedule:
-    - cron: "17 9 1 * *"
+    - cron: "17 9 11 * *"
   workflow_dispatch:
     inputs:
       max_itens:
-        description: "Máximo de anúncios por finalidade (venda e aluguel)"
-        default: "1100"
+        description: "Máximo de anúncios: 1000 (venda e aluguel) ou venda,aluguel (ex.: 0,400)"
+        default: "1000"
 
 permissions:
   contents: write
