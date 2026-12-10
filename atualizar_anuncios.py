@@ -1,7 +1,7 @@
 """Busca anúncios reais de ZAP Imóveis e VivaReal (via Apify) e grava anuncios.json para o app.
 
 Roda no GitHub Actions. Precisa do segredo APIFY_TOKEN.
-Variáveis opcionais: UF (padrão MG), CIDADE (padrão Betim), MAX_ITENS (padrão 1100 por finalidade).
+Variáveis opcionais: UF (padrão MG), CIDADE (padrão Betim), MAX_ITENS ("1100" ou "venda,aluguel", ex.: "0,400").
 Só guarda o necessário para o preço: nome e telefone de quem anunciou são descartados (LGPD).
 """
 import json
@@ -17,7 +17,9 @@ API = "https://api.apify.com/v2"
 TOKEN = os.environ.get("APIFY_TOKEN", "").strip()
 UF = os.environ.get("UF", "MG")
 CIDADE = os.environ.get("CIDADE", "Betim")
-MAX_ITENS = int(os.environ.get("MAX_ITENS") or 1100)
+# MAX_ITENS: "1100" = 1100 de venda e 1100 de aluguel; "0,400" = só aluguel (venda mantém o arquivo anterior)
+_mx = [p.strip() for p in str(os.environ.get("MAX_ITENS") or "1100").split(",")]
+MAX = {"SALE": int(_mx[0] or 0), "RENTAL": int((_mx[1] if len(_mx) > 1 else _mx[0]) or 0)}
 
 # O robô usa nomes como APARTMENT, PENTHOUSE, HOME, CONDOMINIUM, RESIDENTIAL_ALLOTMENT_LAND,
 # SHED_DEPOSIT_WAREHOUSE, OFFICE... O tipo é reconhecido por palavra-chave, na ordem abaixo.
@@ -44,13 +46,16 @@ def chamar(metodo, caminho, corpo=None):
 
 
 def rodar(finalidade):
+    if MAX[finalidade] <= 0:
+        print(f"{finalidade}: pulado (MAX_ITENS = 0)", flush=True)
+        return []
     entrada = {
         "portal": "BOTH",
         "business": finalidade,
         "propertyType": "",
         "state": UF,
         "city": CIDADE,
-        "maxItems": MAX_ITENS,
+        "maxItems": MAX[finalidade],
     }
     run = chamar("POST", f"/acts/{ATOR}/runs", entrada)["data"]
     print(f"{finalidade}: execução {run['id']} iniciada", flush=True)
@@ -168,6 +173,17 @@ def main():
           f"com local aproximado {sum(1 for x in saida if x.get('ap'))}, sem local {sem_local}", flush=True)
     if ignorados:
         print("Ignorados por tipo ou dados faltando:", ignorados, flush=True)
+    # Se uma finalidade não trouxe nada nesta rodada, mantém os anúncios anteriores dela
+    try:
+        with open("anuncios.json", encoding="utf-8") as f:
+            antigos = json.load(f).get("itens", [])
+    except (OSError, ValueError):
+        antigos = []
+    for fin in ("venda", "aluguel"):
+        if not any(x["f"] == fin for x in saida):
+            manter = [x for x in antigos if x.get("f") == fin]
+            saida += manter
+            print(f"{fin}: nada novo nesta rodada; mantidos {len(manter)} anúncios anteriores", flush=True)
     if not saida:
         raise SystemExit("Nenhum anúncio válido; o arquivo anterior foi mantido")
     doc = {
