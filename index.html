@@ -49,7 +49,7 @@ button,select,input{font:inherit;color:inherit}
 <div class="sb"><span id="clock">16:47</span><span><svg width="54" height="12" viewBox="0 0 54 12" aria-hidden="true"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2" width="3" height="10" rx="1"/><rect x="28" y="1" width="22" height="10" rx="3" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="30" y="3" width="15" height="6" rx="1.5"/><rect x="51" y="4" width="2" height="4" rx="1"/></svg></span></div>
 <header class="hd">
 <div class="logo"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2 2 9h2.5v8h11V9H18z" fill="#fff"/><rect x="8" y="11" width="4" height="6" fill="#e4002b"/></svg></div>
-<div><h1>Preço na Região</h1><p>Anúncios de OLX, ZAP e VivaReal perto de você</p></div>
+<div><h1>Preço na Região</h1><p id="sub">Anúncios de OLX, ZAP e VivaReal perto de você</p></div>
 </header>
 <div class="loc"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z" fill="var(--red)"/></svg><select id="local" aria-label="Ponto da visita"></select><button class="gpsb" id="gps" type="button">Usar GPS</button></div>
 <p class="gmsg" id="gmsg"></p>
@@ -59,7 +59,7 @@ button,select,input{font:inherit;color:inherit}
 .mapw>svg,#leaf{position:absolute;inset:0;width:100%;height:100%}
 .mapw>svg{cursor:crosshair}
 .mapw>svg text{paint-order:stroke;stroke:var(--map);stroke-width:4px;font-size:12px;font-weight:600;fill:var(--mut)}
-.tag{position:absolute;left:8px;bottom:8px;z-index:500;background:var(--bg);border-radius:8px;padding:3px 8px;font-size:12px;color:var(--mut)}
+.tag{position:absolute;left:8px;top:8px;z-index:500;background:var(--bg);border-radius:8px;padding:3px 8px;font-size:12px;color:var(--mut)}
 .rtag{position:absolute;right:8px;top:8px;z-index:500;background:var(--ink);color:var(--bg);border-radius:8px;padding:3px 9px;font-size:13px;font-weight:700}
 .leaflet-container{font:inherit;background:var(--map)}
 </style>
@@ -165,7 +165,22 @@ const roads=[];
 for(const n of NB){const a=g()*.6,c=Math.cos(a),sn=Math.sin(a),h=.75;for(let j=-3;j<=3;j++){const o=j*.24;roads.push([1,n[1]+(-h*c-o*sn),n[2]+(-h*sn+o*c),n[1]+(h*c-o*sn),n[2]+(h*sn+o*c)]);roads.push([1,n[1]+(o*c+h*sn),n[2]+(o*sn-h*c),n[1]+(o*c-h*sn),n[2]+(o*sn+h*c)])}}
 NB.slice(1).forEach(n=>roads.push([3,0,0,n[1],n[2]]));
 const D={fin:"venda",k:"apto",q:0,cond:"todos",raio:2,aMin:"",aMax:"",aVis:70,cx:0,cy:0,loc:"Centro"};
-let S={...D},sel=-1,all=false,tm=0,mode="svg",LM=null,LC=null,LG=null,LP=null,lastView="";
+let S={...D},sel=-1,all=false,tm=0,mode="svg",LM=null,LC=null,LG=null,LP=null,lastView="",REAL=null,CID="Betim/MG";
+const SCOL={OLX:"#6e0ad6",ZAP:"#e2582b",VivaReal:"#1f7ae0"};
+const hoje=new Date();
+const diasDe=s=>{const m=/^(\d{4})-(\d\d)-(\d\d)/.exec(s||"");if(!m)return 0;return Math.max(1,Math.round((hoje-new Date(+m[1],m[2]-1,+m[3]))/864e5))};
+async function loadReal(){try{const rs=await fetch("anuncios.json",{cache:"no-cache"});if(!rs.ok)return false;const j=await rs.json();if(!Array.isArray(j.itens)||!j.itens.length)return false;
+const it=j.itens.map((o,n)=>{const[x,y]=toKm(+o.la,+o.lo);const tp=TP.find(t=>t[0]==o.k);return tp&&+o.p>0&&+o.a>0?{id:n,k:o.k,t:tp[2],x,y,fin:o.f=="aluguel"?"aluguel":"venda",cond:o.c=="novo"?"novo":"usado",area:+o.a,q:+o.q||0,p:+o.p,nb:String(o.b||"Bairro não informado"),src:[String(o.s||"ZAP"),SCOL[o.s]||"#555"],dias:diasDe(o.d),u:/^https:\/\//.test(o.u||"")?o.u:""}:null}).filter(Boolean);
+if(!it.length)return false;L.length=0;L.push(...it);
+const g2={};for(const l of L){if(!l.nb||l.nb=="Bairro não informado")continue;(g2[l.nb]=g2[l.nb]||[]).push(l)}
+const nb=Object.entries(g2).filter(e=>e[1].length>=5).sort((a,b)=>b[1].length-a[1].length).slice(0,40).map(([n,a])=>[n,a.reduce((s,l)=>s+l.x,0)/a.length,a.reduce((s,l)=>s+l.y,0)/a.length,1,1]).sort((a,b)=>a[0].localeCompare(b[0],"pt-BR"));
+if(nb.length){NB.length=0;NB.push(...nb)}
+REAL=j;CID=String(j.cidade||CID);
+const c=NB.find(n=>/^centro$/i.test(n[0]))||NB[0];D.loc=c[0];D.cx=c[1];D.cy=c[2];
+$("local").innerHTML='<option value="gps">Minha localização (GPS)</option>'+NB.map(n=>`<option>${esc(n[0])}</option>`).join("")+'<option value="_">Ponto marcado no mapa</option>';
+const dt=/^(\d{4})-(\d\d)-(\d\d)/.exec(j.atualizado||"");$("sub").textContent="Anúncios reais de ZAP e VivaReal perto de você";
+$("foot").textContent=`${L.length.toLocaleString("pt-BR")} anúncios reais de ${String(j.fonte||"ZAP Imóveis e VivaReal")} em ${CID}${dt?`, atualizados em ${dt[3]}/${dt[2]}/${dt[1]}`:""}. São valores pedidos nos anúncios, não de venda fechada.`;
+return true}catch(_){return false}}
 const $=i=>document.getElementById(i);
 const mil=v=>v>=1e6?"R$ "+(v/1e6).toLocaleString("pt-BR",{maximumFractionDigits:2})+" mi":"R$ "+Math.round(v/1e3).toLocaleString("pt-BR")+" mil";
 const brl=v=>"R$ "+Math.round(v).toLocaleString("pt-BR");
@@ -195,10 +210,10 @@ LG.clearLayers();for(const l of L.filter(match)){const inn=Math.hypot(l.x-S.cx,l
 function drawMap(){mode=="leaf"?drawLeaf():drawSvg()}
 const ro=new ResizeObserver(()=>{if(mode=="svg")drawSvg();else LM.invalidateSize()});ro.observe($("mapw"));
 svg.onclick=e=>{const b=svg.getBoundingClientRect(),k=+svg.dataset.k;moveTo(S.cx+(e.clientX-b.left-b.width/2)/k,S.cy-(e.clientY-b.top-b.height/2)/k,"_")};
-function moveTo(x,y,loc){S.cx=Math.max(-12,Math.min(12,x));S.cy=Math.max(-12,Math.min(12,y));S.loc=loc;sel=-1;all=false;update(true)}
+function moveTo(x,y,loc){const lim=REAL?40:12;S.cx=Math.max(-lim,Math.min(lim,x));S.cy=Math.max(-lim,Math.min(lim,y));S.loc=loc;sel=-1;all=false;update(true)}
 const L_=window.L;
 function tryLeaflet(){if(!L_)return;const im=new Image();let done=false;const fail=()=>{done=true};const t=setTimeout(fail,3000);im.onerror=()=>{clearTimeout(t);fail()};im.onload=()=>{clearTimeout(t);if(done)return;mode="leaf";svg.style.display="none";const el=$("leaf");el.hidden=false;LM=L_.map(el,{zoomControl:false,attributionControl:true}).setView(toLL(S.cx,S.cy),13);L_.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap"}).addTo(LM);LC=L_.circle(toLL(0,0),{radius:2000,color:"#e4002b",weight:2,dashArray:"6 5",fillColor:"#e4002b",fillOpacity:.08}).addTo(LM);LG=L_.layerGroup().addTo(LM);LP=L_.circleMarker(toLL(0,0),{radius:8,color:"#fff",weight:3,fillColor:"#1f7ae0",fillOpacity:1}).addTo(LM);LM.on("click",e=>{const[x,y]=toKm(e.latlng.lat,e.latlng.lng);moveTo(x,y,"_")});$("mtag").textContent="Toque no mapa para mover o ponto";lastView="";drawMap()};im.src="https://tile.openstreetmap.org/12/1508/2177.png"}
-function gps(auto){const m=$("gmsg");if(!navigator.geolocation){if(!auto)m.textContent="Este aparelho não informou a localização. Escolha o bairro ou toque no mapa.";return}if(!auto)m.textContent="Buscando sua localização…";try{navigator.geolocation.getCurrentPosition(p=>{const[x,y]=toKm(p.coords.latitude,p.coords.longitude);m.textContent=Math.hypot(x,y)>12?"Você está fora da área de exemplo (Betim/MG). O ponto foi para o limite do mapa.":`Localização com precisão de ${Math.round(p.coords.accuracy)} m.`;moveTo(x,y,"gps")},()=>{if(!auto)m.textContent="GPS indisponível aqui. Escolha o bairro ou toque no mapa.";if(S.loc=="gps"){S.loc="Centro";update(false)}},{enableHighAccuracy:true,timeout:10000,maximumAge:60000})}catch(_){if(!auto)m.textContent="GPS indisponível aqui. Escolha o bairro ou toque no mapa."}}
+function gps(auto){const m=$("gmsg");if(!navigator.geolocation){if(!auto)m.textContent="Este aparelho não informou a localização. Escolha o bairro ou toque no mapa.";return}if(!auto)m.textContent="Buscando sua localização…";try{navigator.geolocation.getCurrentPosition(p=>{const[x,y]=toKm(p.coords.latitude,p.coords.longitude);m.textContent=Math.hypot(x,y)>(REAL?40:12)?`Você está fora da área com anúncios (${CID}). O ponto foi para o limite do mapa.`:`Localização com precisão de ${Math.round(p.coords.accuracy)} m.`;moveTo(x,y,"gps")},()=>{if(!auto)m.textContent="GPS indisponível aqui. Escolha o bairro ou toque no mapa.";if(S.loc=="gps"){S.loc="Centro";update(false)}},{enableHighAccuracy:true,timeout:10000,maximumAge:60000})}catch(_){if(!auto)m.textContent="GPS indisponível aqui. Escolha o bairro ou toque no mapa."}}
 $("gps").onclick=()=>gps(false);
 $("local").onchange=e=>{const v=e.target.value;if(v=="gps"){gps(false);return}const n=NB.find(n=>n[0]==v);if(n)moveTo(n[1],n[2],n[0]);else{S.loc="_";update(false)}};
 const bind=(id,key,num,search=true)=>{$(id).oninput=$(id).onchange=e=>{S[key]=num?+e.target.value:e.target.value;if(key=="k"&&!["apto","casa"].includes(S.k))S.q=0;sel=-1;all=false;update(search)}};
@@ -208,7 +223,7 @@ $("fin").value=S.fin;$("tipo").value=S.k;$("raio").value=String(S.raio);$("q").v
 $("lq").style.visibility=["apto","casa"].includes(S.k)?"visible":"hidden";$("local").value=S.loc;
 const ex=[S.cond!="todos"?(S.cond=="novo"?"novo":"usado"):"",S.aMin!==""?"mín. "+S.aMin+" m²":"",S.aMax!==""?"máx. "+S.aMax+" m²":""].filter(Boolean);$("msum").textContent=ex.length?"Mais filtros: "+ex.join(", "):"Mais filtros";
 $("rtag").textContent="Raio "+rtxt();drawMap();
-if(search){clearTimeout(tm);$("busy").textContent="Buscando em OLX, ZAP e VivaReal…";const p=$("prog");p.classList.remove("on");void p.offsetWidth;p.classList.add("on");tm=setTimeout(results,700)}else results()}
+if(search){clearTimeout(tm);$("busy").textContent=REAL?"Consultando os anúncios…":"Buscando em OLX, ZAP e VivaReal…";const p=$("prog");p.classList.remove("on");void p.offsetWidth;p.classList.add("on");tm=setTimeout(results,REAL?250:700)}else results()}
 function results(){
 const R=found(),ppm=R.map(l=>l.p/l.area),n=R.length,av=+S.aVis||0,t=TP.find(t=>t[0]==S.k)[1];
 const p25=qt(ppm,.25),p50=qt(ppm,.5),p75=qt(ppm,.75);
@@ -223,15 +238,15 @@ $("trk").innerHTML=`<div class="bnd" style="left:${pc(p25)}%;width:${pc(p75)-pc(
 $("axis").innerHTML=`<span>${m2(mn)}</span><span>${m2(mx)}</span>`}
 $("lH").textContent=n?`Anúncios mais próximos (${n})`:"Nenhum anúncio no raio";
 const V=all?R:R.slice(0,8);
-$("cards").innerHTML=V.map(l=>`<div class="card" data-id="${l.id}" aria-current="${l.id==sel}"><div class="th" style="background:color-mix(in srgb,${l.src[1]} 14%,var(--bg))">${icon(l.k,l.src[1])}</div><div><div class="ti">${esc(l.t)}${l.q?` · ${l.q} qt${l.q>1?"s":""}`:""} · ${l.area} m²</div><div class="mt">${esc(l.nb)} · ${l.d<1?Math.round(l.d*1000)+" m":l.d.toFixed(1).replace(".",",")+" km"}${l.cond=="novo"?" · novo":""}</div><div class="mt"><span class="src" style="background:${l.src[1]}">${l.src[0]}</span>há ${l.dias} dia${l.dias>1?"s":""}</div></div><div class="pr">${money(l.p)}<small>${m2(l.p/l.area)}/m²</small></div></div>`).join("");
+$("cards").innerHTML=V.map(l=>`<div class="card" data-id="${l.id}" aria-current="${l.id==sel}"><div class="th" style="background:color-mix(in srgb,${l.src[1]} 14%,var(--bg))">${icon(l.k,l.src[1])}</div><div><div class="ti">${esc(l.t)}${l.q?` · ${l.q} qt${l.q>1?"s":""}`:""} · ${l.area} m²</div><div class="mt">${esc(l.nb)} · ${l.d<1?Math.round(l.d*1000)+" m":l.d.toFixed(1).replace(".",",")+" km"}${l.cond=="novo"?" · novo":""}</div><div class="mt"><span class="src" style="background:${l.src[1]}">${esc(l.src[0])}</span>${l.dias?`há ${l.dias} dia${l.dias>1?"s":""}`:""}${l.u?` · <a href="${esc(l.u)}" target="_blank" rel="noopener" style="color:inherit;font-weight:700">ver anúncio</a>`:""}</div></div><div class="pr">${money(l.p)}<small>${m2(l.p/l.area)}/m²</small></div></div>`).join("");
 $("more").style.display=R.length>8?"":"none";$("more").textContent=all?"Mostrar só os 8 mais próximos":`Ver todos os ${n} anúncios`;window._R=R}
 function icon(k,c){const b={apto:'<rect x="9" y="5" width="14" height="22" rx="1.5"/><path d="M12 9h3M17 9h3M12 13h3M17 13h3M12 17h3M17 17h3" stroke="#fff" stroke-width="1.6"/>',casa:'<path d="M16 5 5 14h3v12h16V14h3z"/><rect x="14" y="19" width="4" height="7" fill="#fff"/>',lote:'<path d="M5 22 12 9l20 4-6 14z" opacity=".85"/><path d="M12 9v18M5 22l21 5" stroke="#fff" stroke-width="1.4" stroke-dasharray="2 2"/>',galpao:'<path d="M4 13 16 6l12 7v14H4z"/><rect x="10" y="17" width="12" height="10" fill="#fff"/><path d="M10 20h12M10 23h12" stroke="'+c+'" stroke-width="1.2"/>',sala:'<rect x="7" y="7" width="18" height="20" rx="1.5"/><rect x="11" y="11" width="10" height="5" fill="#fff"/><rect x="11" y="19" width="4" height="8" fill="#fff"/>'}[k];return `<svg width="30" height="30" viewBox="0 0 32 32" fill="${c}" aria-hidden="true">${b}</svg>`}
-$("cards").onclick=e=>{const c=e.target.closest(".card");if(!c)return;sel=+c.dataset.id==sel?-1:+c.dataset.id;drawMap();results();if(sel>=0)$("mapw").scrollIntoView({behavior:"smooth",block:"center"})};
+$("cards").onclick=e=>{if(e.target.closest("a"))return;const c=e.target.closest(".card");if(!c)return;sel=+c.dataset.id==sel?-1:+c.dataset.id;drawMap();results();if(sel>=0)$("mapw").scrollIntoView({behavior:"smooth",block:"center"})};
 $("more").onclick=()=>{all=!all;results()};
 $("reset").onclick=()=>{const{cx,cy,loc}=S;S={...D,cx,cy,loc};all=false;sel=-1;update(true)};
-$("copy").onclick=async()=>{const R=window._R||[],ppm=R.map(l=>l.p/l.area),av=+S.aVis||0,t=TP.find(t=>t[0]==S.k)[1];const tx=[`Pesquisa rápida de preços: ${t} ${S.fin=="venda"?"à venda":"para alugar"}${S.q?`, ${S.q==4?"4+":S.q} quartos`:""}, raio de ${rtxt()} (${locName()}, Betim/MG)`,`Anúncios encontrados: ${R.length}`];if(R.length>=3){tx.push(`Preço mediano: ${money(qt(R.map(l=>l.p),.5))}`,`R$/m² mediano: ${m2(qt(ppm,.5))}`);if(av)tx.push(`Estimativa para ${av} m²: ${money(qt(ppm,.25)*av)} a ${money(qt(ppm,.75)*av)}`);tx.push("Exemplos:",...R.slice(0,3).map(l=>`- ${l.t}${l.q?`, ${l.q} qts`:""}, ${l.area} m², ${l.nb}: ${money(l.p)} (${l.src[0]})`))}tx.push("Fonte: anúncios em portais (valores pedidos, não de venda fechada).");const b=$("copy");try{await navigator.clipboard.writeText(tx.join("\n"));b.textContent="Copiado"}catch(_){b.textContent="Não foi possível copiar"}setTimeout(()=>b.textContent="Copiar resumo",1800)};
+$("copy").onclick=async()=>{const R=window._R||[],ppm=R.map(l=>l.p/l.area),av=+S.aVis||0,t=TP.find(t=>t[0]==S.k)[1];const tx=[`Pesquisa rápida de preços: ${t} ${S.fin=="venda"?"à venda":"para alugar"}${S.q?`, ${S.q==4?"4+":S.q} quartos`:""}, raio de ${rtxt()} (${locName()}, ${CID})`,`Anúncios encontrados: ${R.length}`];if(R.length>=3){tx.push(`Preço mediano: ${money(qt(R.map(l=>l.p),.5))}`,`R$/m² mediano: ${m2(qt(ppm,.5))}`);if(av)tx.push(`Estimativa para ${av} m²: ${money(qt(ppm,.25)*av)} a ${money(qt(ppm,.75)*av)}`);tx.push("Exemplos:",...R.slice(0,3).map(l=>`- ${l.t}${l.q?`, ${l.q} qts`:""}, ${l.area} m², ${l.nb}: ${money(l.p)} (${l.src[0]})${l.u?" "+l.u:""}`))}tx.push("Fonte: anúncios em portais (valores pedidos, não de venda fechada).");const b=$("copy");try{await navigator.clipboard.writeText(tx.join("\n"));b.textContent="Copiado"}catch(_){b.textContent="Não foi possível copiar"}setTimeout(()=>b.textContent="Copiar resumo",1800)};
 const d=new Date();$("clock").textContent=d.getHours()+":"+String(d.getMinutes()).padStart(2,"0");
-update(false);tryLeaflet();gps(true);
+update(false);tryLeaflet();loadReal().then(ok=>{if(ok){const{aVis}=S;S={...D,aVis};update(false)}gps(true)});
 try{if("serviceWorker"in navigator&&location.protocol=="https:"&&!/claude/.test(location.hostname))navigator.serviceWorker.register("sw.js").catch(()=>{})}catch(_){}
 }
 </script>
